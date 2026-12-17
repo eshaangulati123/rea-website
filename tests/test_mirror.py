@@ -1,4 +1,9 @@
-from perfectclone.mirror import asset_path, page_path, refs
+import http.server
+import threading
+
+import pytest
+
+from perfectclone.mirror import asset_path, mirror, page_path, refs
 
 BASE = "https://acme.com/"
 
@@ -57,3 +62,30 @@ def test_runtime_assets_with_relative_paths_and_queries_are_found():
         "https://acme.com/shaders/tear.js?v=e8e5ab2e", "https://acme.com/assets/shared/butterfly.bin?v=ae64facc",
         "https://acme.com/shaders/glass.js", "https://acme.com/shaders/glass.js?v=b45f0a07",
     }
+
+
+@pytest.mark.parametrize("first, second", [("/a/app.js", "/a/app.js/chunk.js"), ("/a/app.js/chunk.js", "/a/app.js")])
+def test_url_that_is_both_a_file_and_a_folder_keeps_both(tmp_path, first, second):
+    # second is only discovered by reading first, which fixes the download order.
+    bodies = {"/": b"<html></html>", first: f'import("{second}")'.encode(), second: b"second"}
+
+    class Site(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200 if self.path in bodies else 404)
+            self.send_header("Content-Type", "text/html" if self.path == "/" else "text/javascript")
+            self.end_headers()
+            self.wfile.write(bodies.get(self.path, b""))
+
+        def log_message(self, *args):
+            pass
+
+    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    try:
+        _, _, failures = mirror([{"url": base + "/"}], [base + first], tmp_path)
+    finally:
+        httpd.shutdown()
+    assert failures == []
+    assert (tmp_path / "a/app.js/index").read_bytes() == bodies["/a/app.js"]
+    assert (tmp_path / "a/app.js/chunk.js").read_bytes() == bodies["/a/app.js/chunk.js"]
