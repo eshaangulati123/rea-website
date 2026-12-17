@@ -1,7 +1,7 @@
 from urllib.parse import urlparse
 
 import pytest
-from origin import APP, CHUNK_JS, clone, file_and_folder
+from origin import APP, CHUNK_JS, clone, file_and_folder, mirror_site
 
 from perfectclone.edit import replace
 from perfectclone.mirror import asset_path, page_path, refs
@@ -104,3 +104,18 @@ def test_url_that_uses_the_reserved_name_is_a_failure_not_an_overwrite(tmp_path)
     failures = clone(tmp_path, bodies, [APP, "/a/app.js/__self__.js"])
     assert [urlparse(f["url"]).path for f in failures] == ["/a/app.js/__self__.js"]
     assert (tmp_path / "a/app.js/__self__.js").read_bytes() == bodies[APP]
+
+
+def test_asset_count_is_the_files_saved(tmp_path):
+    bodies = {"/": b"<html></html>", "/favicon.ico": b"ico", "/a.css": b"a{}", "/b.js": b"b;"}
+    _, saved, failures = mirror_site(tmp_path, bodies, ["/a.css", "/b.js", "/gone.png", "/gone.js"])
+    assert len(failures) == 2
+    assert saved == len([f for f in tmp_path.rglob("*") if f.is_file() and f.name != "index.html"]) == 3
+
+
+def test_progress_rises_to_the_asset_count(tmp_path):
+    bodies = {"/": b"<html></html>", "/a.css": b"a{background:url(/b.png)}", "/b.png": b"png", "/c.js": b"c;"}
+    calls = []
+    _, saved, _ = mirror_site(tmp_path, bodies, ["/a.css", "/c.js", "/gone.js"],
+                              progress=lambda saved, queued: calls.append(saved))
+    assert calls == sorted(calls) and calls[0] < calls[-1] == saved == 3

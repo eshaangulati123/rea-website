@@ -19,6 +19,11 @@ def file_and_folder(first, app=b"", chunk=b""):
 def clone(out, bodies, assets):
     """Mirror a loopback site serving bodies ({path: bytes}) into out, starting from assets.
     Returns mirror()'s failures."""
+    return mirror_site(out, bodies, assets)[2]
+
+
+def mirror_site(out, bodies, assets, **options):
+    """clone(), passing options on to mirror() and returning everything it returns."""
 
     class Site(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
@@ -35,6 +40,7 @@ def clone(out, bodies, assets):
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
     try:
-        return mirror([{"url": base + "/"}], [base + a for a in assets], out, log=lambda *_: None)[2]
+        return mirror([{"url": base + "/"}], [base + a for a in assets], out, log=lambda *_: None,
+                      **options)
     finally:
         httpd.shutdown()
