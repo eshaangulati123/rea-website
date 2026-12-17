@@ -58,6 +58,19 @@ def asset_path(site, url):
     return contained(site, site / path.lstrip("/"))
 
 
+def make_parent(out):
+    """Create the folder out goes in. When a URL is both a file and a folder (/a and /a/b), the
+    file already saved at /a moves to /a/index, where it would be saved if /a/b came first."""
+    for parent in out.parents:
+        if parent.is_file():
+            body = parent.read_bytes()
+            parent.unlink()
+            parent.mkdir()
+            (parent / "index").write_bytes(body)
+            break
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+
 def refs(text, base, host):
     """Same-site URLs referenced from HTML, CSS or JS."""
     out = set()
@@ -118,7 +131,7 @@ def mirror(pages, assets, out_dir, log=print):
             if out is None:
                 failures.append({"url": p["url"], "error": "path escapes the output folder"})
                 continue
-            out.parent.mkdir(parents=True, exist_ok=True)
+            make_parent(out)
             out.write_text(body)
             saved_pages += 1
             todo |= refs(body, p["url"], host)
@@ -133,7 +146,7 @@ def mirror(pages, assets, out_dir, log=print):
             r = fetch(urljoin(pages[0]["url"], path), quiet=True)
             out = asset_path(site, urljoin(pages[0]["url"], path))
             if r and out and not out.exists() and "text/html" not in r.headers.get("content-type", ""):
-                out.parent.mkdir(parents=True, exist_ok=True)
+                make_parent(out)
                 out.write_bytes(r.body())
                 done.add(urljoin(pages[0]["url"], path))
 
@@ -157,7 +170,7 @@ def mirror(pages, assets, out_dir, log=print):
                 continue
             if out.is_dir():
                 out = out / "index"
-            out.parent.mkdir(parents=True, exist_ok=True)
+            make_parent(out)
             body = r.body()
             out.write_bytes(body)
             if out.suffix in TEXT_TYPES:

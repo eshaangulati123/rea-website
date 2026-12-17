@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 - `clone`: mirror files scripts reference by path in any folder, including `./` and `?v=` paths
   and `.wasm`, `.riv`, `.bin`, `.glb`, `.gltf` files.
+- `clone`: fix a `FileExistsError` crash on sites where one URL is both a file and a folder.
 
 ## 0.1.0
 
