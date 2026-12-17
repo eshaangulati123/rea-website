@@ -5,6 +5,14 @@ from urllib.parse import urlparse
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/130.0 Safari/537.36 perfectclone")
 TEXT_TYPES = {".html", ".htm", ".js", ".mjs", ".css", ".json", ".xml", ".txt", ".svg", ".webmanifest", ".rsc"}
+SELF = "__self__"
+
+
+def self_file(folder):
+    """Where a URL that is also a folder (/a/app.js and /a/app.js/chunk.js) keeps its own file:
+    inside the folder, under a reserved name with the URL's extension, so it is still served and
+    edited as that type."""
+    return folder / (SELF + folder.suffix)
 
 
 def host_of(url):
