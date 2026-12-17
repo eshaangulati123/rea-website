@@ -2,6 +2,7 @@
 import argparse
 import json
 import sys
+import time
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -10,6 +11,34 @@ from .edit import localize, rehost, replace
 from .serve import serve
 from .trackers import strip
 from .util import site_dir
+
+
+class Progress:
+    """Shows how far mirror() has got. On a terminal, one line rewritten in place; otherwise, as
+    in a log file, a line at most every 5 seconds. There's no total to show a percentage of: it
+    grows until every downloaded file has been read for references."""
+
+    def __init__(self, stream=None, clock=time.monotonic):
+        self.stream, self.clock = stream or sys.stdout, clock
+        self.tty = self.stream.isatty()
+        self.width, self.last = 0, float("-inf")
+
+    def update(self, saved, queued):
+        line = f"  {saved} assets saved, {queued} queued"
+        if self.tty:
+            # Padded so a shorter line covers the end of the one before.
+            self.stream.write("\r" + line.ljust(self.width))
+            self.width = max(self.width, len(line))
+        elif (now := self.clock()) - self.last >= 5:
+            self.stream.write(line + "\n")
+            self.last = now
+        self.stream.flush()
+
+    def print(self, *args):
+        if self.width:
+            self.stream.write("\n")
+            self.width = 0
+        print(*args, file=self.stream, flush=True)
 
 
 def cmd_clone(a):
@@ -27,7 +56,8 @@ def cmd_clone(a):
     if not pages:
         sys.exit("No pages could be loaded." + (f" First problem: {skipped[0]}" if skipped else ""))
     print(f"Mirroring into {site}")
-    saved, fetched, failures = mirror(pages, assets, site)
+    progress = Progress()
+    saved, fetched, failures = mirror(pages, assets, site, log=progress.print, progress=progress.update)
     localize(site, a.url)
     if a.strip_trackers:
         print("Removing trackers")

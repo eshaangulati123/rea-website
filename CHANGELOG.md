@@ -11,6 +11,10 @@ All notable changes to this project are documented here. The format follows
 - `clone`: fix a `FileExistsError` crash on sites where one URL is both a file and a folder, such
   as `/a/app.js` and `/a/app.js/chunk.js`. Both files are kept in either download order. The file
   is saved as `a/app.js/__self__.js`, and `serve` returns it at `/a/app.js`.
+- `clone`: show progress while assets download: one line updated in place on a terminal, or a
+  line every 5 seconds when output is piped. The asset count printed at the end and written to
+  `manifest.json` as `assets_fetched` is now the number of files saved, not URLs tried.
+- `scripts/compat.py`: print each site's stage (cloning, serving, comparing) as it runs.
 
 ## 0.1.0
 

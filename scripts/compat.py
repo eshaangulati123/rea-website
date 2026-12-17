@@ -80,17 +80,21 @@ def identical(a, b):
 
 def check(site, work, port, browser):
     out = work / site.replace("/", "_")
+    print("    cloning", flush=True)
     start = time.time()
     proc = subprocess.run([sys.executable, "-m", "perfectclone", "clone", site, "-o", str(out), "--max-pages", "3"],
                           capture_output=True, text=True)
     took = time.time() - start
+    print(f"    cloned in {took:.0f}s", flush=True)
     manifest = out / "manifest.json"
     if proc.returncode or not manifest.exists():
         return {"site": site, "ok": False, "error": (proc.stderr or proc.stdout).strip().splitlines()[-1:]}
     m = json.loads(manifest.read_text())
+    print("    serving", flush=True)
     server = subprocess.Popen([sys.executable, "-m", "perfectclone", "serve", str(out), "-p", str(port)],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(1.5)
+    print("    comparing with the live site", flush=True)
     try:
         ctx = browser.new_context(viewport={"width": 1440, "height": 900})
         live_img, live_err = snapshot(ctx.new_page(), "https://" + site)

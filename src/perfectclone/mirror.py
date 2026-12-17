@@ -84,14 +84,16 @@ def refs(text, base, host):
     return {u for u in out if u.startswith("http") and host_of(u) == host and not BAD_URL.search(u)}
 
 
-def mirror(pages, assets, out_dir, log=print):
-    """Fetch pages and assets into out_dir. Returns (saved_pages, urls_tried, failures)."""
+def mirror(pages, assets, out_dir, log=print, progress=None):
+    """Fetch pages and assets into out_dir. Returns (saved_pages, saved_assets, failures).
+    progress, if given, is called with (assets saved, URLs queued) as the assets download."""
     site = Path(out_dir)
     site.mkdir(parents=True, exist_ok=True)
     host = host_of(pages[0]["url"])
     page_paths = {urlparse(p["url"]).path.rstrip("/") or "/" for p in pages}
     todo, done, failures = set(assets), set(), []
-    saved_pages = 0
+    # Asset paths, not a count: URLs that differ only in their query string share one file.
+    saved_pages, saved = 0, set()
 
     with sync_playwright() as pw:
         req = pw.request.new_context(user_agent=UA)
@@ -157,9 +159,12 @@ def mirror(pages, assets, out_dir, log=print):
             if r and out and not out.exists() and "text/html" not in r.headers.get("content-type", ""):
                 out.parent.mkdir(parents=True, exist_ok=True)
                 out.write_bytes(r.body())
+                saved.add(out)
                 done.add(urljoin(pages[0]["url"], path))
 
         while todo:
+            if progress:
+                progress(len(saved), len(todo))
             url = todo.pop()
             parsed = urlparse(url)
             key = parsed._replace(fragment="").geturl()
@@ -178,9 +183,12 @@ def mirror(pages, assets, out_dir, log=print):
                 continue
             body = r.body()
             out.write_bytes(body)
+            saved.add(out)
             if out.suffix in TEXT_TYPES:
                 todo |= refs(body.decode("utf-8", "ignore"), key, host) - done
         req.dispose()
 
-    log(f"  mirrored {saved_pages} pages, {len(done) - len(failures)} assets")
-    return saved_pages, len(done), failures
+    if progress:
+        progress(len(saved), 0)
+    log(f"  mirrored {saved_pages} pages, {len(saved)} assets")
+    return saved_pages, len(saved), failures
