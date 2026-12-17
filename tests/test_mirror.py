@@ -1,3 +1,9 @@
+from urllib.parse import urlparse
+
+import pytest
+from origin import APP, CHUNK_JS, clone, file_and_folder
+
+from perfectclone.edit import replace
 from perfectclone.mirror import asset_path, page_path, refs
 
 BASE = "https://acme.com/"
@@ -57,3 +63,44 @@ def test_runtime_assets_with_relative_paths_and_queries_are_found():
         "https://acme.com/shaders/tear.js?v=e8e5ab2e", "https://acme.com/assets/shared/butterfly.bin?v=ae64facc",
         "https://acme.com/shaders/glass.js", "https://acme.com/shaders/glass.js?v=b45f0a07",
     }
+
+
+both_orders = pytest.mark.parametrize("first", [APP, CHUNK_JS])
+
+
+@both_orders
+def test_url_that_is_both_a_file_and_a_folder_keeps_both(tmp_path, first):
+    bodies = file_and_folder(first)
+    assert clone(tmp_path, bodies, [first]) == []
+    assert (tmp_path / "a/app.js/__self__.js").read_bytes() == bodies[APP]
+    assert (tmp_path / "a/app.js/chunk.js").read_bytes() == bodies[CHUNK_JS]
+
+
+@both_orders
+def test_file_that_is_also_a_folder_is_scanned_for_references(tmp_path, first):
+    bodies = {**file_and_folder(first, app=b'x="/img/late.png";'), "/img/late.png": b"png"}
+    clone(tmp_path, bodies, [first])
+    assert (tmp_path / "img/late.png").read_bytes() == b"png"
+
+
+@both_orders
+def test_file_that_is_also_a_folder_is_edited_by_replace(tmp_path, first):
+    clone(tmp_path, file_and_folder(first, app=b'"Acme";'), [first])
+    assert replace(tmp_path, "Acme", "Globex", log=lambda *_: None) == 1
+    assert (tmp_path / "a/app.js/__self__.js").read_bytes().startswith(b'"Globex";')
+
+
+@pytest.mark.parametrize("child", ["/a/index", "/a/index/chunk.js"])
+def test_file_that_is_also_a_folder_leaves_index_to_real_urls(tmp_path, child):
+    # Nothing references /a from a scanned file, so the two download in set order. Both orders
+    # must give this result.
+    assert clone(tmp_path, {"/": b"<html></html>", "/a": b"a", child: b"child"}, ["/a", child]) == []
+    assert (tmp_path / child.lstrip("/")).read_bytes() == b"child"
+    assert (tmp_path / "a/__self__").read_bytes() == b"a"
+
+
+def test_url_that_uses_the_reserved_name_is_a_failure_not_an_overwrite(tmp_path):
+    bodies = {**file_and_folder(APP, app=b"app;"), "/a/app.js/__self__.js": b"impostor"}
+    failures = clone(tmp_path, bodies, [APP, "/a/app.js/__self__.js"])
+    assert [urlparse(f["url"]).path for f in failures] == ["/a/app.js/__self__.js"]
+    assert (tmp_path / "a/app.js/__self__.js").read_bytes() == bodies[APP]

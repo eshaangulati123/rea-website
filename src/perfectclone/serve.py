@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from .util import site_dir
+from .util import self_file, site_dir
 
 RANGE = re.compile(r"bytes=(\d*)-(\d*)$")
 
@@ -65,6 +65,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if rsc.is_file():
                 self.path = url.path.rstrip("/") + "/index.rsc"
                 return
+        local = Path(self.directory) / unquote(url.path).lstrip("/")
         if url.path == "/_next/image":
             # The mirror keeps original images, not optimizer output. Remote originals (a CMS
             # CDN) were never on the site, so the browser is sent to them.
@@ -73,8 +74,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 self.redirect_to = src
             elif src.startswith("/"):
                 self.path = src
+        elif not url.path.endswith("/") and self_file(local).is_file():
+            # The URL is both a file and a folder; with a trailing slash it means the folder.
+            self.path = url.path + "/" + self_file(local).name
         elif not Path(url.path).suffix:
-            local = Path(self.directory) / unquote(url.path).lstrip("/")
             if (local / "index.html").is_file():
                 self.path = url.path.rstrip("/") + "/index.html"
 

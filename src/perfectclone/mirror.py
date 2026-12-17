@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, unquote, urljoin, urlparse
 from playwright.sync_api import sync_playwright
 
 from .flight import has_flight
-from .util import UA, host_of
+from .util import SELF, UA, host_of, self_file
 
 REF = re.compile(
     r"""(?:src|poster|data-src)=["']([^"']+)["']"""
@@ -109,16 +109,38 @@ def mirror(pages, assets, out_dir, log=print):
                 return None
             return r
 
+        def place(url, out):
+            """Where to save url, given its path out, with the folder made; None, recorded as a
+            failure, if it can't be saved. A URL that is also a folder keeps its file in that
+            folder as self_file, whichever of the two downloads first."""
+            if out is None:
+                failures.append({"url": url, "error": "path escapes the output folder"})
+                return None
+            if any(part.startswith(SELF) for part in out.relative_to(site.resolve()).parts):
+                # Refused even when nothing is there yet: if only self_file writes these names, no
+                # URL overwrites another's file, and the result doesn't depend on download order.
+                failures.append({"url": url, "error": f"path uses the reserved name {SELF}"})
+                return None
+            if out.is_dir():
+                out = self_file(out)
+            for parent in out.parents:
+                if parent.is_file():
+                    body = parent.read_bytes()
+                    parent.unlink()
+                    parent.mkdir()
+                    self_file(parent).write_bytes(body)
+                    break
+            out.parent.mkdir(parents=True, exist_ok=True)
+            return out
+
         for p in pages:
             r = fetch(p["url"])
             if r is None:
                 continue
             body = r.text()
-            out = page_path(site, p["url"])
+            out = place(p["url"], page_path(site, p["url"]))
             if out is None:
-                failures.append({"url": p["url"], "error": "path escapes the output folder"})
                 continue
-            out.parent.mkdir(parents=True, exist_ok=True)
             out.write_text(body)
             saved_pages += 1
             todo |= refs(body, p["url"], host)
@@ -151,13 +173,9 @@ def mirror(pages, assets, out_dir, log=print):
                 continue
             if "text/html" in r.headers.get("content-type", "") and not Path(parsed.path).suffix:
                 continue                                       # a page the crawl didn't reach
-            out = asset_path(site, key)
+            out = place(key, asset_path(site, key))
             if out is None:
-                failures.append({"url": key, "error": "path escapes the output folder"})
                 continue
-            if out.is_dir():
-                out = out / "index"
-            out.parent.mkdir(parents=True, exist_ok=True)
             body = r.body()
             out.write_bytes(body)
             if out.suffix in TEXT_TYPES:
