@@ -1,9 +1,10 @@
-import http.server
-import threading
+from urllib.parse import urlparse
 
 import pytest
+from origin import APP, CHUNK_JS, clone, file_and_folder
 
-from perfectclone.mirror import asset_path, mirror, page_path, refs
+from perfectclone.edit import replace
+from perfectclone.mirror import asset_path, page_path, refs
 
 BASE = "https://acme.com/"
 
@@ -64,28 +65,42 @@ def test_runtime_assets_with_relative_paths_and_queries_are_found():
     }
 
 
-@pytest.mark.parametrize("first, second", [("/a/app.js", "/a/app.js/chunk.js"), ("/a/app.js/chunk.js", "/a/app.js")])
-def test_url_that_is_both_a_file_and_a_folder_keeps_both(tmp_path, first, second):
-    # second is only discovered by reading first, which fixes the download order.
-    bodies = {"/": b"<html></html>", first: f'import("{second}")'.encode(), second: b"second"}
+both_orders = pytest.mark.parametrize("first", [APP, CHUNK_JS])
 
-    class Site(http.server.BaseHTTPRequestHandler):
-        def do_GET(self):
-            self.send_response(200 if self.path in bodies else 404)
-            self.send_header("Content-Type", "text/html" if self.path == "/" else "text/javascript")
-            self.end_headers()
-            self.wfile.write(bodies.get(self.path, b""))
 
-        def log_message(self, *args):
-            pass
+@both_orders
+def test_url_that_is_both_a_file_and_a_folder_keeps_both(tmp_path, first):
+    bodies = file_and_folder(first)
+    assert clone(tmp_path, bodies, [first]) == []
+    assert (tmp_path / "a/app.js/__self__.js").read_bytes() == bodies[APP]
+    assert (tmp_path / "a/app.js/chunk.js").read_bytes() == bodies[CHUNK_JS]
 
-    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    base = f"http://127.0.0.1:{httpd.server_address[1]}"
-    try:
-        _, _, failures = mirror([{"url": base + "/"}], [base + first], tmp_path)
-    finally:
-        httpd.shutdown()
-    assert failures == []
-    assert (tmp_path / "a/app.js/index").read_bytes() == bodies["/a/app.js"]
-    assert (tmp_path / "a/app.js/chunk.js").read_bytes() == bodies["/a/app.js/chunk.js"]
+
+@both_orders
+def test_file_that_is_also_a_folder_is_scanned_for_references(tmp_path, first):
+    bodies = {**file_and_folder(first, app=b'x="/img/late.png";'), "/img/late.png": b"png"}
+    clone(tmp_path, bodies, [first])
+    assert (tmp_path / "img/late.png").read_bytes() == b"png"
+
+
+@both_orders
+def test_file_that_is_also_a_folder_is_edited_by_replace(tmp_path, first):
+    clone(tmp_path, file_and_folder(first, app=b'"Acme";'), [first])
+    assert replace(tmp_path, "Acme", "Globex", log=lambda *_: None) == 1
+    assert (tmp_path / "a/app.js/__self__.js").read_bytes().startswith(b'"Globex";')
+
+
+@pytest.mark.parametrize("child", ["/a/index", "/a/index/chunk.js"])
+def test_file_that_is_also_a_folder_leaves_index_to_real_urls(tmp_path, child):
+    # Nothing references /a from a scanned file, so the two download in set order. Both orders
+    # must give this result.
+    assert clone(tmp_path, {"/": b"<html></html>", "/a": b"a", child: b"child"}, ["/a", child]) == []
+    assert (tmp_path / child.lstrip("/")).read_bytes() == b"child"
+    assert (tmp_path / "a/__self__").read_bytes() == b"a"
+
+
+def test_url_that_uses_the_reserved_name_is_a_failure_not_an_overwrite(tmp_path):
+    bodies = {**file_and_folder(APP, app=b"app;"), "/a/app.js/__self__.js": b"impostor"}
+    failures = clone(tmp_path, bodies, [APP, "/a/app.js/__self__.js"])
+    assert [urlparse(f["url"]).path for f in failures] == ["/a/app.js/__self__.js"]
+    assert (tmp_path / "a/app.js/__self__.js").read_bytes() == bodies[APP]

@@ -1,9 +1,11 @@
 import functools
 import http.server
+import mimetypes
 import threading
 import urllib.request
 
 import pytest
+from origin import APP, CHUNK_JS, clone, file_and_folder
 
 from perfectclone.serve import Handler
 from perfectclone.util import site_dir
@@ -59,6 +61,21 @@ def test_byte_ranges_for_video(server):
     assert get(server + "/hero.png", Range="bytes=9-")[0] == 416
     assert get(server + "/hero.png")[1]["Accept-Ranges"] == "bytes"
 
+
+
+@pytest.mark.parametrize("first", [APP, CHUNK_JS])
+def test_url_that_is_both_a_file_and_a_folder_serves_both(server, tmp_path, first):
+    bodies = file_and_folder(first, app=b"app;", chunk=b"chunk;")
+    clone(tmp_path, bodies, [first])
+    for path in (APP, CHUNK_JS):
+        status, headers, body = get(server + path)
+        assert (status, headers["Content-Type"], body) == (200, mimetypes.guess_type(path)[0], bodies[path])
+
+
+def test_folder_url_is_its_file_without_a_slash_and_its_index_with_one(server, tmp_path):
+    clone(tmp_path, {"/": b"<html></html>", "/a/flags": b"leaf", "/a/flags/": b"nested"}, ["/a/flags", "/a/flags/"])
+    assert get(server + "/a/flags")[::2] == (200, b"leaf")
+    assert get(server + "/a/flags/")[::2] == (200, b"nested")
 
 def test_site_dir_accepts_the_clone_folder(tmp_path):
     (tmp_path / "site").mkdir()
